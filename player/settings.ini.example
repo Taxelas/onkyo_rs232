@@ -1,0 +1,9 @@
+# Copy to settings.ini (untracked). Paths refer to existing Mosquitto certificates.
+[mqtt]
+mode = mtls
+port = 8883
+username =
+password =
+ca_cert = /home/pi/onkyo-media-player/certs/ca.crt
+client_cert = /home/pi/onkyo-media-player/certs/onkyo-media-player.crt
+client_key = /home/pi/onkyo-media-player/certs/onkyo-media-player.key
