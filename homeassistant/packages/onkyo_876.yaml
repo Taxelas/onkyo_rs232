@@ -18,7 +18,7 @@ media_player:
   - platform: universal
     name: Onkyo TX-SR876
     unique_id: onkyo_tx_sr876_universal
-    device_class: speaker
+    device_class: receiver
     state_template: >
       {% if is_state('switch.onkyo_tx_sr876_power', 'on') %}
         on
