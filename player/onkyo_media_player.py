@@ -64,6 +64,8 @@ def connect_serial():
             with ser_lock:
                 ser_sock = conn
             print("[SER] Connected.")
+            if mqtt_client is not None:
+                mqtt_client.publish("onkyo/media_player/availability", "online", qos=1, retain=True)
             # The receiver can answer state queries again.
             # Refresh real state after reconnection; never trust stale retained data.
             for command in ("PWR", "MVL", "SLI", "AMT"):
@@ -119,6 +121,8 @@ def serial_reader():
                     handle_iscp_message(message)
         except (OSError, ConnectionError) as exc:
             print(f"[SER] Disconnected: {exc}")
+            if mqtt_client is not None:
+                mqtt_client.publish("onkyo/media_player/availability", "offline", qos=1, retain=True)
             with ser_lock:
                 if ser_sock is not None:
                     try:
@@ -370,7 +374,11 @@ def on_mqtt_connect(client, userdata, flags, rc):
         publish_discovery()
         publish_media_player_discovery()
         publish_media_player_snapshot()
-        client.publish("onkyo/media_player/availability", "online", qos=1, retain=True)
+        client.publish(
+            "onkyo/media_player/availability",
+            "online" if ser_sock is not None else "offline",
+            qos=1, retain=True,
+        )
     else:
         print(f"[MQTT] Connection failed: {rc}")
 
