@@ -13,3 +13,6 @@ share/
 pyvenv.cfg
 *.bak
 *.log
+
+# Local MQTT client certificates and trusted CA
+certs/
