@@ -112,3 +112,50 @@ sudo supervisorctl restart onkyo-media-player
 ```
 
 The `ser2net` service remains under systemd; the `mqtt_io` Supervisor service is unchanged.
+
+## MQTT-discovered Home Assistant media_player (no HA YAML)
+
+Home Assistant core MQTT does **not** implement the `media_player` discovery platform.
+Install this maintained separately custom Home Assistant integration first:
+
+https://github.com/grzegorz914/homeassistant-mqtt-media-player
+
+Using HACS: add it under custom repositories as an Integration, install
+**MQTT Universal Media Player**, restart Home Assistant, then
+Settings -> Devices & services -> Add integration -> MQTT Universal Media Player.
+
+The standalone `player/onkyo_media_player.py` publishes retained config to:
+
+```text
+homeassistant/media_player/onkyo_tx_sr876/config
+```
+
+with `platform: mqtt_universal_media_player`.
+It publishes JSON state to `onkyo/media_player/state`, listens for
+JSON commands at `onkyo/media_player/set`, and reports its serial
+connection availability at `onkyo/media_player/availability`.
+
+The media player exposes Onkyo receiver power, volume, mute and input selection.
+It does not expose playback or streaming features the receiver cannot report.
+Existing seven MQTT entities are retained temporarily for backward compatibility.
+Do not also install the legacy Universal Media Player YAML, or you will have
+two `media_player` entities for the same receiver.
+
+On Raspberry Pi, after connecting valid MQTT credentials/certificates:
+
+```bash
+cd /home/pi/onkyo-media-player
+git pull --ff-only
+.venv/bin/python -m py_compile player/onkyo_media_player.py
+sudo supervisorctl restart onkyo-media-player
+sudo supervisorctl tail -100 onkyo-media-player stdout
+```
+
+To inspect discovery/state without changing Home Assistant, use a properly
+authenticated MQTT subscriber on `homeassistant/media_player/#` and
+`onkyo/media_player/#`. The built-in HA MQTT integration will ignore the
+media-player-specific discovery entry until the custom integration is installed.
+
+**Dependency note:** This is a third-party Home Assistant integration, not
+built-in Home Assistant functionality; review its code/security before
+installing and pin a tested release where possible.
