@@ -89,7 +89,7 @@ sudo ss -tnp '( dport = :60127 )'
 
 One TCP client connection to localhost:60127 is expected. Check power/volume from Home Assistant. The existing MQTT discovery topics are reused, so a new set of duplicate MQTT entities should not be necessary.
 
-For the unified `media_player` entity, use `homeassistant/onkyo-universal-example.yaml` and verify actual discovered entity IDs (especially volume up/down buttons).
+For the unified `media_player` entity, install `homeassistant/packages/onkyo_876.yaml` and verify actual discovered MQTT entity IDs.
 
 ## Rollback
 
@@ -113,49 +113,67 @@ sudo supervisorctl restart onkyo-media-player
 
 The `ser2net` service remains under systemd; the `mqtt_io` Supervisor service is unchanged.
 
-## MQTT-discovered Home Assistant media_player (no HA YAML)
+## Home Assistant media player with native YAML
 
-Home Assistant core MQTT does **not** implement the `media_player` discovery platform.
-Install this maintained separately custom Home Assistant integration first:
+The standalone controller publishes MQTT native discovery for power, volume,
+mute, input, and volume up/down. All these entities are under the single
+Home Assistant MQTT device **Onkyo TX-SR876**, using the same stable unique IDs
+as before. No custom Home Assistant integration is required.
 
-https://github.com/grzegorz914/homeassistant-mqtt-media-player
-
-Using HACS: add it under custom repositories as an Integration, install
-**MQTT Universal Media Player**, restart Home Assistant, then
-Settings -> Devices & services -> Add integration -> MQTT Universal Media Player.
-
-The standalone `player/onkyo_media_player.py` publishes retained config to:
+The MQTT layout is designed for expansion (bass, tone, listening modes, etc.):
 
 ```text
-homeassistant/media_player/onkyo_tx_sr876/config
+onkyo-876/state             retained JSON {power, volume, input, mute, ...}
+onkyo-876/availability      retained online/offline
+onkyo-876/set/power         ON or OFF
+onkyo-876/set/volume        integer 0..100
+onkyo-876/set/mute          ON or OFF
+onkyo-876/set/input         one of the source labels
+onkyo-876/set/volup         any payload triggers one step
+onkyo-876/set/voldown       any payload triggers one step
 ```
 
-with `platform: mqtt_universal_media_player`.
-It publishes JSON state to `onkyo/media_player/state`, listens for
-JSON commands at `onkyo/media_player/set`, and reports its serial
-connection availability at `onkyo/media_player/availability`.
+Discovery topics remain under `homeassistant/<component>/onkyo_tx_sr876/...`
+because this is Home Assistant's discovery namespace, separate from the
+device's operational MQTT namespace. The obsolete retained
+`homeassistant/media_player/onkyo_tx_sr876/config` entry for the previously
+attempted custom integration is deleted on every MQTT reconnect.
 
-The media player exposes Onkyo receiver power, volume, mute and input selection.
-It does not expose playback or streaming features the receiver cannot report.
-Existing seven MQTT entities are retained temporarily for backward compatibility.
-Do not also install the legacy Universal Media Player YAML, or you will have
-two `media_player` entities for the same receiver.
+The native Universal Media Player definition is in:
+`homeassistant/packages/onkyo_876.yaml`.
 
-On Raspberry Pi, after connecting valid MQTT credentials/certificates:
+Option A: copy `homeassistant/onkyo-universal-example.yaml` sections into
+Home Assistant `configuration.yaml`, merging any existing `template:` and
+`media_player:` sections.
+
+Option B (recommended for future expansion): copy the package to
+`/config/packages/onkyo_876.yaml` in Home Assistant and enable packages with
+this top-level configuration in `/config/configuration.yaml`:
+
+```yaml
+homeassistant:
+  packages: !include_dir_named packages
+```
+
+Merge the `homeassistant:` key if it exists already. Restart Home Assistant,
+and check `media_player.onkyo_tx_sr876` (possibly with a suffix if occupied).
+The Universal Media Player is a standalone HA entity; the MQTT base entities
+remain listed under one Onkyo device. It is not necessarily a device-registry
+member of that MQTT device.
+
+To activate the new MQTT namespace:
 
 ```bash
 cd /home/pi/onkyo-media-player
 git pull --ff-only
 .venv/bin/python -m py_compile player/onkyo_media_player.py
 sudo supervisorctl restart onkyo-media-player
-sudo supervisorctl tail -100 onkyo-media-player stdout
+sudo supervisorctl status onkyo-media-player
 ```
 
-To inspect discovery/state without changing Home Assistant, use a properly
-authenticated MQTT subscriber on `homeassistant/media_player/#` and
-`onkyo/media_player/#`. The built-in HA MQTT integration will ignore the
-media-player-specific discovery entry until the custom integration is installed.
+Because operational MQTT topics changed, restart the bridge before checking
+the HA MQTT controls. If they do not update, check the retained discovery
+configuration and the receiver's responses. No `ser2net` change is needed.
 
-**Dependency note:** This is a third-party Home Assistant integration, not
-built-in Home Assistant functionality; review its code/security before
-installing and pin a tested release where possible.
+This package can be extended with discovered number/select/switch controls
+for new ISCP features without changing the unified media-player controls.
