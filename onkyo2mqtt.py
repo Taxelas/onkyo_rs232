@@ -91,8 +91,8 @@ def serial_reader():
                 raise ConnectionError("serial socket closed")
             buf += chunk
             while True:
-                positions = [pos for delim in (b"\x0d", b"\x1a")
-                             if (pos := buf.find(delim)) >= 0]
+                positions = [buf.find(delim) for delim in (b"\x0d", b"\x1a")]
+                positions = [pos for pos in positions if pos >= 0]
                 if not positions:
                     break
                 pos = min(positions)
@@ -166,7 +166,7 @@ def handle_mqtt_message(client, userdata, msg):
         payload = msg.payload.decode().strip()
     except UnicodeDecodeError:
         return
-    name = msg.topic.removeprefix(f"{BASE_SET}/")
+    name = msg.topic[len(BASE_SET) + 1:]
     print(f"[MQTT->SER] {name}={payload}")
     if name == "power":
         value = payload.upper()
