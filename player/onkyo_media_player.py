@@ -64,6 +64,7 @@ def connect_serial():
             with ser_lock:
                 ser_sock = conn
             print("[SER] Connected.")
+            # The receiver can answer state queries again.
             # Refresh real state after reconnection; never trust stale retained data.
             for command in ("PWR", "MVL", "SLI", "AMT"):
                 just_sent_qstn[command] = True
@@ -129,7 +130,102 @@ def serial_reader():
 
 
 def publish_state(field, value):
+    # Existing MQTT entity topics kept for compatibility during cutover.
     mqtt_client.publish(f"{BASE_STATE}/{field}", value, retain=True)
+    media_state = {}
+    if field == "power":
+        media_state["power"] = value == "ON"
+        media_state["state"] = "on" if value == "ON" else "off"
+    elif field == "volume":
+        media_state["volume"] = value
+    elif field == "mute":
+        media_state["muted"] = value == "ON"
+    elif field == "input":
+        media_state["source"] = value
+    if media_state:
+        mqtt_client.publish(
+            "onkyo/media_player/state", json.dumps(media_state), retain=False
+        )
+
+
+def publish_media_player_discovery():
+    """Discovery for grzegorz914 MQTT Universal Media Player custom integration.
+
+    Home Assistant core MQTT has no native media_player discovery platform.
+    """
+    payload = {
+        "platform": "mqtt_universal_media_player",
+        "name": DEVICE_NAME,
+        "unique_id": f"{DEVICE_ID}_media_player",
+        "device_class": "receiver",
+        "state_topic": "onkyo/media_player/state",
+        "command_topic": "onkyo/media_player/set",
+        "availability_topic": "onkyo/media_player/availability",
+        "device": {
+            "identifiers": [DEVICE_ID],
+            "name": DEVICE_NAME,
+            "manufacturer": "Onkyo",
+            "model": "TX-SR876",
+        },
+        "commands": {
+            "power": {"key": "Power"},
+            "volume_set": {"key": "Volume", "min": 0, "max": 100, "step": 1},
+            "volume_step": {"key": "VolumeStep", "up": "UP", "down": "DOWN"},
+            "mute": {"key": "Mute"},
+            "source": {"key": "Input"},
+        },
+        "sources": [
+            {"id": value, "name": value} for value in INPUT_MAP_REV
+        ],
+    }
+    mqtt_client.publish(
+        "homeassistant/media_player/onkyo_tx_sr876/config",
+        json.dumps(payload), qos=1, retain=True
+    )
+
+
+def publish_media_player_snapshot():
+    """Publish a complete state snapshot when enough actual receiver state exists."""
+    snapshot = {}
+    if state_power is not None:
+        snapshot["power"] = state_power == "ON"
+        snapshot["state"] = "on" if state_power == "ON" else "off"
+    if state_volume is not None:
+        snapshot["volume"] = state_volume
+    if state_mute is not None:
+        snapshot["muted"] = state_mute == "ON"
+    if state_input is not None:
+        snapshot["source"] = state_input
+    if snapshot:
+        mqtt_client.publish("onkyo/media_player/state", json.dumps(snapshot), retain=True)
+
+
+def handle_media_player_command(payload):
+    """Translate HA media-player JSON commands to existing Onkyo commands."""
+    try:
+        commands = json.loads(payload)
+    except (ValueError, TypeError):
+        print("[MQTT] Invalid media-player command JSON")
+        return
+    if not isinstance(commands, dict):
+        return
+    for name, value in commands.items():
+        if name == "Power" and isinstance(value, bool):
+            send_to_serial("!1PWR01" if value else "!1PWR00")
+        elif name == "Mute" and isinstance(value, bool):
+            send_to_serial("!1AMT01" if value else "!1AMT00")
+        elif name == "Volume" and isinstance(value, (int, float)) and not isinstance(value, bool):
+            vol = max(0, min(100, round(value)))
+            send_to_serial(f"!1MVL{vol:02X}")
+        elif name == "VolumeStep":
+            if value == "UP":
+                send_to_serial("!1MVLUP")
+            elif value == "DOWN":
+                send_to_serial("!1MVLDOWN")
+        elif name == "Input" and isinstance(value, str):
+            code = INPUT_MAP_REV.get(value)
+            if code is not None:
+                send_to_serial(f"!1SLI{code}")
 
 
 def handle_iscp_message(message):
@@ -177,6 +273,9 @@ def handle_mqtt_message(client, userdata, msg):
     try:
         payload = msg.payload.decode().strip()
     except UnicodeDecodeError:
+        return
+    if msg.topic == "onkyo/media_player/set":
+        handle_media_player_command(payload)
         return
     name = msg.topic[len(BASE_SET) + 1:]
     print(f"[MQTT->SER] {name}={payload}")
@@ -267,7 +366,11 @@ def on_mqtt_connect(client, userdata, flags, rc):
     if rc == 0:
         print("[MQTT] Connected.")
         client.subscribe(f"{BASE_SET}/#")
+        client.subscribe("onkyo/media_player/set")
         publish_discovery()
+        publish_media_player_discovery()
+        publish_media_player_snapshot()
+        client.publish("onkyo/media_player/availability", "online", qos=1, retain=True)
     else:
         print(f"[MQTT] Connection failed: {rc}")
 
@@ -275,6 +378,9 @@ def on_mqtt_connect(client, userdata, flags, rc):
 def main():
     global mqtt_client
     mqtt_client = mqtt.Client()
+    mqtt_client.will_set(
+        "onkyo/media_player/availability", "offline", qos=1, retain=True
+    )
     if MQTT_MODE == "mtls":
         # Requires a broker cert with a SAN matching MQTT_HOST.
         mqtt_client.tls_set(
