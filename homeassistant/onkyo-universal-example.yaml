@@ -1,6 +1,8 @@
 # Merge these top-level sections into Home Assistant configuration.yaml.
 # Verify entity IDs in Developer Tools > States first.
-# Requires MQTT discovery from onkyo2mqtt.py.
+# Requires MQTT discovery from player/onkyo_media_player.py.
+# All receiver state is published under onkyo-876/state (JSON).
+# Discovery entities use stable unique IDs and are grouped under the Onkyo TX-SR876 device.
 
 template:
   - sensor:
