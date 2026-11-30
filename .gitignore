@@ -1,0 +1,18 @@
+# Secrets and runtime files
+credentials.ini
+*.key
+*.pem
+.env
+__pycache__/
+*.pyc
+venv/
+bin/
+include/
+lib/
+share/
+pyvenv.cfg
+*.bak
+*.log
+
+# Local MQTT client certificates and trusted CA
+certs/
