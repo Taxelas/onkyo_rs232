@@ -16,3 +16,7 @@ pyvenv.cfg
 
 # Local MQTT client certificates and trusted CA
 certs/
+
+# Standalone media player local configuration and virtualenv
+player/settings.ini
+.venv/
