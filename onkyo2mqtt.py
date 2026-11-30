@@ -12,14 +12,22 @@ import paho.mqtt.client as mqtt
 SER_HOST = "127.0.0.1"
 SER_PORT = 60127
 MQTT_HOST = "192.168.11.67"
-MQTT_PORT = 1883
 
+# Client-specific settings are deliberately kept outside Git.
 CONFIG_FILE = Path(__file__).resolve().with_name("credentials.ini")
 cfg = configparser.ConfigParser(interpolation=None)
 if not cfg.read(CONFIG_FILE):
-    raise RuntimeError(f"Missing credentials file: {CONFIG_FILE}")
-MQTT_USER = cfg.get("mqtt", "username")
-MQTT_PASS = cfg.get("mqtt", "password")
+    raise RuntimeError(f"Missing MQTT config file: {CONFIG_FILE}")
+MQTT_MODE = cfg.get("mqtt", "mode", fallback="password").lower()
+if MQTT_MODE not in ("password", "mtls"):
+    raise ValueError("mqtt.mode must be password or mtls")
+MQTT_PORT = cfg.getint("mqtt", "port", fallback=(8883 if MQTT_MODE == "mtls" else 1883))
+MQTT_USER = cfg.get("mqtt", "username", fallback="")
+MQTT_PASS = cfg.get("mqtt", "password", fallback="")
+CERT_DIR = CONFIG_FILE.parent / "certs"
+MQTT_CA = cfg.get("mqtt", "ca_cert", fallback=str(CERT_DIR / "ca.crt"))
+MQTT_CLIENT_CERT = cfg.get("mqtt", "client_cert", fallback=str(CERT_DIR / "onkyo-media-player.crt"))
+MQTT_CLIENT_KEY = cfg.get("mqtt", "client_key", fallback=str(CERT_DIR / "onkyo-media-player.key"))
 
 BASE_STATE = "onkyo/state"
 BASE_SET = "onkyo/set"
@@ -263,8 +271,18 @@ def on_mqtt_connect(client, userdata, flags, rc):
 def main():
     global mqtt_client
     mqtt_client = mqtt.Client()
-    if MQTT_USER and MQTT_PASS:
+    if MQTT_MODE == "mtls":
+        # Requires a broker cert with a SAN matching MQTT_HOST.
+        mqtt_client.tls_set(
+            ca_certs=MQTT_CA,
+            certfile=MQTT_CLIENT_CERT,
+            keyfile=MQTT_CLIENT_KEY,
+        )
+        print(f"[MQTT] Using client-certificate TLS to {MQTT_HOST}:{MQTT_PORT}")
+    elif MQTT_USER and MQTT_PASS:
         mqtt_client.username_pw_set(MQTT_USER, MQTT_PASS)
+    else:
+        raise RuntimeError("Password mode requires MQTT username and password")
     mqtt_client.on_connect = on_mqtt_connect
     mqtt_client.on_message = handle_mqtt_message
     while True:
